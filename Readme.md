@@ -1,124 +1,88 @@
-# GPT-2 from Scratch — Architecture, Weight Loading & Fine-Tuning
+# GPT-2 from the inside: architecture, weights and fine-tuning
 
-A from-scratch PyTorch implementation of the **GPT-2** architecture, loaded with OpenAI's pretrained weights and fine-tuned for two downstream tasks: **spam classification** and **instruction following**.
+Five notebooks that take GPT-2 apart and put it to work in PyTorch: tokenizing text, assembling the 124M-parameter model, training it, loading OpenAI's weights, then fine-tuning it as a **spam classifier** and an **instruction follower**.
 
-The goal of this project was to understand transformer-based language models at the source-code level — not by calling a high-level API, but by building the architecture, tokenization, and training pipeline by hand, then verifying it works by loading real GPT-2 weights into it.
+It is a learning project, worked through alongside Sebastian Raschka's [LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch). Every notebook is saved with its outputs, so you can read the results on GitHub without running anything.
 
-![Python](https://img.shields.io/badge/Python-3.10+-blue)
-![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
-![Jupyter](https://img.shields.io/badge/Jupyter-F37626?logo=jupyter&logoColor=white)
+## Results
 
----
+| Task | Model | Data | Result |
+|---|---|---|---|
+| Spam or not spam | GPT-2 small (124M) | SMS Spam Collection, balanced to 747 + 747 messages | **95.67%** test accuracy (97.32% validation, 97.21% training) |
+| Following instructions | GPT-2 medium (355M) | 1,100 instruction and response pairs, 935 for training | Loss fell from 3.76 to about 0.66 on validation after 2 epochs |
+| Pretraining demo | GPT-2 small, random weights | One short story, 5,145 tokens | Loss 10.98 to 6.62 on validation after 2 epochs. It shows the loop working, not a usable model |
 
-## What this is (and isn't)
+What instruction tuning changed, on the same validation prompt:
 
-This is a **ground-up reimplementation of GPT-2's architecture and training pipeline**, built to learn how the model works internally. The pretrained language-modeling weights themselves come from **OpenAI's public GPT-2 release** — they are loaded into this custom architecture rather than pretrained from scratch. From there, the model is fine-tuned on two tasks using training loops written for this project.
-
-In other words:
-
-- ✅ Architecture — built from scratch (attention, transformer blocks, embeddings, output head)
-- ✅ Tokenization & data pipeline — built from scratch (dataset encoding, data loaders, collate functions)
-- ✅ Training / fine-tuning loops — built from scratch
-- ✅ OpenAI GPT-2 pretrained weights — **loaded into** the custom architecture
-- ✅ Fine-tuning — spam classification + instruction following
-
----
-
-## What I built from scratch
-
-The core of this project is the model and data machinery, implemented without relying on `transformers` or other high-level model libraries:
-
-**Architecture** (`llm-architecture.ipynb`)
-- Multi-head self-attention with causal masking
-- Transformer blocks (attention + feed-forward, layer norm, residual connections)
-- Token and positional embeddings
-- The full GPT-2 forward pass and language-modeling output head
-- Weight-loading logic that maps OpenAI's pretrained GPT-2 parameters onto this architecture
-
-**Tokenization & data pipeline** (`tokenizer.ipynb`)
-- GPT-2 byte-pair-encoding tokenization via **`tiktoken`** for turning raw text into token IDs
-- Dataset classes, **data loaders**, and **collate functions** that batch and pad sequences for training
-
-**Training pipeline** (`training.ipynb`)
-- A language-modeling training loop: batching, loss computation, and optimization
-- The plumbing that later gets reused and adapted for the two fine-tuning tasks
-
----
-
-## Fine-tuning tasks
-
-### 1. Spam classification (`classification_finetuning.ipynb`)
-Adapts the pretrained model for **binary text classification** (spam vs. ham) by replacing the language-modeling head with a classification head and fine-tuning on the **SMS Spam Collection dataset**. Demonstrates how a generative model is repurposed for a discriminative task.
-
-### 2. Instruction fine-tuning (`instruction_finettuning.ipynb`)
-Fine-tunes the model to follow instructions, using **~1,000 instruction–response pairs** from Sebastian Raschka's *LLMs-from-scratch* dataset. Covers formatting instruction prompts, masking, and training the model to produce instruction-conditioned responses.
-
----
-
-## Project structure
-
-```
-gpt2/
-├── tokenizer.ipynb                # Tokenization + data loaders + collate functions
-├── llm-architecture.ipynb          # GPT-2 architecture + OpenAI weight loading
-├── training.ipynb                  # Language-modeling training loop
-├── classification_finetuning.ipynb # Fine-tuning for spam classification
-└── instruction_finettuning.ipynb   # Instruction fine-tuning (~1,000 instructions)
+```text
+Instruction:  Convert the active sentence to passive: 'The chef cooks the meal every day.'
+Before:       The chef cooks the meal every day.
+After:        The meal is cooked every day by the chef.
 ```
 
-> Suggested reading order matches the pipeline: tokenizer → architecture → training → fine-tuning notebooks.
+It still makes mistakes. Asked which cloud goes with thunderstorms, the tuned model answers "cumulus" instead of "cumulonimbus". The spam classifier also lets through "Flipkart Loan Mela Just got better You can win massive rewards".
 
----
+## The notebooks
 
-## Tech stack
+Read them in this order.
 
-- **Python**, **PyTorch** — model and training
-- **tiktoken** — GPT-2 byte-pair encoding
-- **NumPy**, **pandas** — data handling
-- **Matplotlib** — training/evaluation plots
-- **Jupyter Notebook** — experimentation
+| Notebook | What happens in it |
+|---|---|
+| [`tokenizer.ipynb`](tokenizer.ipynb) | Two small regex tokenizers, then GPT-2's byte-pair encoding with `tiktoken`, a sliding-window dataset, and token plus position embeddings |
+| [`llm-architecture.ipynb`](llm-architecture.ipynb) | Layer norm, GELU, the feed-forward layer, shortcut connections, the transformer block, the full model and greedy text generation |
+| [`training.ipynb`](training.ipynb) | Cross-entropy and perplexity, the training loop, temperature and top-k sampling, saving checkpoints, and mapping OpenAI's weights onto the model |
+| [`classification_finetuning.ipynb`](classification_finetuning.ipynb) | Swaps the output layer for a two-class head and trains only that head, the last transformer block and the final layer norm |
+| [`instruction_finettuning.ipynb`](instruction_finettuning.ipynb) | Prompt formatting, a collate function that masks padding out of the loss, and fine-tuning the 355M model |
 
----
+Two details worth looking for:
 
-## How to run
+- **Why the model reports 163M parameters, not 124M.** GPT-2 reuses its token embedding as the output layer. Counting that once gives 124,412,160.
+- **What shortcut connections do.** The architecture notebook prints the gradients of a small deep network with and without them. In the first layer they go from 0.0002 to 0.22.
 
-Clone the repository:
+## What is written here and what is imported
+
+**Written out in the notebooks**
+
+- Layer norm, GELU, feed-forward, the transformer block, `GPTModel` and greedy generation
+- Loss functions, the training loop, sampling, and the mapping of OpenAI's weights (`training.ipynb`)
+- The spam dataset, classification head, classifier training and evaluation
+- The instruction dataset, prompt format and collate functions
+
+**Imported**
+
+- `MultiHeadAttention`, from the `llms-from-scratch` package
+- The packaged `GPTModel`, from `training.ipynb` onwards, so all the notebooks share one model
+- The checkpoint downloader, and weight loading in the two fine-tuning notebooks
+- The training loop for instruction tuning
+- Byte-pair encoding, from `tiktoken`
+
+The pretrained weights are OpenAI's public GPT-2 release.
+
+## Run it
+
+The notebooks were run on Google Colab with Python 3.12, PyTorch 2.9 and TensorFlow 2.19, which is only used to read OpenAI's checkpoint files. Colab is the easiest way to run them, because `tokenizer.ipynb` writes to `/content/data`.
+
+To run them locally:
+
 ```bash
 git clone https://github.com/mohsinakh/gpt2.git
 cd gpt2
-```
-
-Install dependencies:
-```bash
-pip install torch tiktoken numpy pandas matplotlib
-```
-
-> Loading OpenAI's original GPT-2 checkpoints may require additional packages (e.g. `tensorflow`, `tqdm`) depending on the download method used in `llm-architecture.ipynb`. The SMS Spam Collection dataset is downloaded within `classification_finetuning.ipynb`.
-
-Open the notebooks in Jupyter and run them in pipeline order:
-```bash
+pip install llms-from-scratch pandas requests notebook
 jupyter notebook
 ```
-1. `tokenizer.ipynb`
-2. `llm-architecture.ipynb`
-3. `training.ipynb`
-4. `classification_finetuning.ipynb` / `instruction_finettuning.ipynb`
 
----
+Each notebook downloads its own data and weights. The 124M checkpoint is about 500 MB, and the 355M one is larger.
 
-## What I took away from this
-
-- How attention, transformer blocks, and embeddings actually fit together in code — not just in a diagram
-- How pretrained weights map onto a hand-built architecture, and why the parameter shapes have to line up exactly
-- How the same base model is adapted to very different objectives (classification vs. instruction following) by swapping heads and changing the training data and loss
-- How the data pipeline — tokenization, batching, collation, padding — is as much a part of "the model working" as the architecture itself
-
----
+| Notebook | Training time when it was run |
+|---|---|
+| Pretraining demo | about 4 minutes on CPU |
+| Spam classifier | about 51 minutes on CPU |
+| Instruction tuning | about 3 minutes on a GPU |
 
 ## Credits
 
-Built by following and reimplementing concepts from **Sebastian Raschka's** excellent [LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch), which also provided the instruction-tuning dataset.
+The approach, the instruction dataset and the `llms-from-scratch` package are from Sebastian Raschka's [LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch). The spam data is the [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) from UCI.
 
 ---
 
-*Author: [Mohsin Abbas](https://github.com/mohsinakh) · [Portfolio](https://mohsinkhan.online) · [LinkedIn](https://www.linkedin.com/in/mohsin-abbas-7252b126b)*
+[Mohsin Abbas](https://github.com/mohsinakh) · [Portfolio](https://mohsinkhan.online) · [LinkedIn](https://www.linkedin.com/in/mohsin-abbas-7252b126b)
